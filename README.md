@@ -2,6 +2,18 @@
 
 Homework II adds a wheel-free rigid body, lidar, camera and keyboard control to the [Homework I nodes](https://github.com/MichikatsuTsu/ROS301E-Vacuum-Cleaner/tree/main). The bridge forwards Twist commands to Gazebo and returns simulation time, odometry and sensor data. RViz2 uses `odom` as its fixed frame.
 
+## Screencast and sensor views
+
+[Watch or download the 1:59 screencast (WebM)](hw2_evidence/assets/HW2.webm)
+
+The clip shows startup, keyboard driving with RViz2 and Gazebo side by side, and the laser response to added objects. The camera feed is visible in the paired captures below. The six individual command values appear on page 6 of the report.
+
+| Before moving the box | After moving the box |
+|---|---|
+| ![Gazebo and RViz2 before](hw2_evidence/V1/V1_before.png) | ![Gazebo and RViz2 after](hw2_evidence/V1/V1_after.png) |
+
+To display the camera and scan together, open [screencast.rviz](hw2_evidence/screencast.rviz) using RViz2 **File → Open Config** after launching the simulation.
+
 ## Install and build
 
 Local versions on Ubuntu 22.04 with ROS 2 Humble Desktop and Gazebo Fortress (Ignition Gazebo 6.18.0)
@@ -93,5 +105,3 @@ The saved poses show the laser at a constant height of 0.110 m as yaw changes fr
 
 ![Earlier transform sample](hw2_evidence/assets/18-19-24.png)
 ![Later transform sample](hw2_evidence/assets/18-21-04.png)
-
-**Screencast pending.** The required 1–3 minute recording should show launch, all six motions with Gazebo and RViz2 side by side, and dropped objects appearing in both sensor views.
