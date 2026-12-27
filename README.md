@@ -1,85 +1,97 @@
-# ROS 301E - Simulated Autonomous Vacuum Cleaner
+# ROS 301E • Smart vacuum in Gazebo
 
-ROS 2 Humble workspace (C++ / `rclcpp`) with custom message, service and action interfaces.
+Homework II adds a wheel-free rigid body, lidar, camera and keyboard control to the [Homework I nodes](https://github.com/MichikatsuTsu/ROS301E-Vacuum-Cleaner/tree/main). The bridge forwards Twist commands to Gazebo and returns simulation time, odometry and sensor data. RViz2 uses `odom` as its fixed frame.
 
-## Software architecture
+## Install and build
 
-- `hardware_driver`: publishes `smart_vacuum_interfaces/msg/VacuumStatus` on `/vacuum/status` at 1 Hz.
-- `map_loader`: service server at `/vacuum/set_floor_level`. It stores a 2D occupancy grid and initial pose for `Floor_1` or `Floor_2`. Publishes the selected floor on `/vacuum/active_floor` (transient local).
-- `task_manager`: action server at `/vacuum/clean`, subscribes to vacuum status and active floor. Simulates one cleaning/mapping session at a time, publishes progress, and handles cancellation.
+Local versions on Ubuntu 22.04 with ROS 2 Humble Desktop and Gazebo Fortress (Ignition Gazebo 6.18.0)
 
-The grid, sensor readings, cleaned area, and task timing are **simulated**; no SLAM, navigation, or hardware control is implemented.
+| Dependency | Version |
+|---|---|
+| ros_gz_sim and ros_gz_bridge | 0.244.27 |
+| rclcpp / tf2_ros | 16.0.21 / 0.25.24 |
+| robot_state_publisher / xacro | 3.0.3 / 2.1.1 |
+| RViz2 / teleop_twist_keyboard | 11.2.30 / 2.4.1 |
 
-## Build (Ubuntu 22.04, ROS 2 Humble)
+With the Humble apt repository configured, run these commands in Bash on a graphical desktop.
 
 ```bash
-cd ~/vacum_ws
+sudo apt update
+sudo apt install git python3-colcon-common-extensions python3-rosdep xterm \
+  ros-humble-desktop ros-humble-ros-gz ros-humble-xacro \
+  ros-humble-teleop-twist-keyboard ros-humble-tf2-tools \
+  ros-humble-rqt-graph ros-humble-rqt-plot ros-humble-ros2bag
 source /opt/ros/humble/setup.bash
-colcon build --packages-up-to smart_vacuum
+git clone --branch hw2 https://github.com/MichikatsuTsu/ROS301E-Vacuum-Cleaner.git vacuum_hw2
+cd vacuum_hw2
+# Run sudo rosdep init first if rosdep has never been initialized.
+rosdep update
+rosdep install --from-paths src --ignore-src -r -y
+colcon build --packages-up-to smart_vacuum_gazebo
 source install/setup.bash
 ```
 
-## Run
+## Launch
 
-Terminal 1:
+In each new terminal, source Humble and then `install/setup.bash` from the workspace root. Run one launch option at a time.
 
 ```bash
-source /opt/ros/humble/setup.bash
-source ~/vacum_ws/install/setup.bash
+# Complete system with nondefault teleoperation limits
+ros2 launch smart_vacuum_gazebo sim.launch.py speed:=0.3 turn:=1.2
+
+# Model and fixed transforms only, optional camera (default true)
+ros2 launch smart_vacuum_gazebo description.launch.py use_camera:=true
+
+# Homework I alone, no launch arguments
 ros2 launch smart_vacuum vacuum.launch.py
 ```
 
-Terminal 2 (call the floor service **before** sending a cleaning goal):
+The full launch defaults to `speed:=0.2` m/s and `turn:=0.8` rad/s. Each of `use_camera`, `rviz`, `teleop` and `hw1` defaults to true. Set a flag to false to omit that component. The robot spawns at (10, -5, 0.5) m. In RViz2 add **Image** on `/camera/image_raw` and check **LaserScan** on `/scan`. Place three objects near the robot, one in front, then move the front object to compare both displays.
+
+## Drive in the xterm window
+
+| Keys | Movement |
+|---|---|
+| `i` / `,` | Forward / reverse |
+| Shift+`j` / Shift+`l` | Strafe left / right |
+| `j` / `l` | Rotate counterclockwise / clockwise |
+| `k` | Stop |
+| `q` / `z` | Raise / lower both limits by 10% |
+
+## Verification
+
+The launch remaps the keyboard node to `/keyboard_teleop`. Check the limits before changing them with the keyboard. Run continuous commands in separate terminals.
 
 ```bash
-source /opt/ros/humble/setup.bash
-source ~/vacum_ws/install/setup.bash
-ros2 service call /vacuum/set_floor_level smart_vacuum_interfaces/srv/SetFloorLevel "{floor_id: 'Floor_2'}"
+ros2 param get /keyboard_teleop speed
+ros2 param get /keyboard_teleop turn
+ros2 topic echo /cmd_vel
+ros2 run tf2_tools view_frames
+ros2 run tf2_ros tf2_echo odom laser_link
+rqt_graph
+rqt_plot /cmd_vel/linear/x /odom/twist/twist/linear/x /cmd_vel/linear/y /odom/twist/twist/linear/y /cmd_vel/angular/z /odom/twist/twist/angular/z
 ```
 
-Terminal 2 (action goal and live feedback):
+For replay, record while driving for about 30 seconds. Stop recording with Ctrl+C, then stop the simulation. Run the last three commands in separate sourced terminals from the same workspace.
 
 ```bash
-ros2 action send_goal /vacuum/clean smart_vacuum_interfaces/action/CleanSession "{mode: 'CLEAN_EXISTING_MAP', power_mode: 'TURBO'}" --feedback
+ros2 bag record -o hw2_run /scan /odom /tf /cmd_vel
+ros2 launch smart_vacuum_gazebo description.launch.py
+rviz2 -d "$(ros2 pkg prefix --share smart_vacuum_gazebo)/rviz/vacuum.rviz" --ros-args -p use_sim_time:=true
+ros2 bag play hw2_run --clock
 ```
 
-Terminal 3 (cancel the in-progress goal **before it finishes**):
+The description launch supplies the static transforms omitted from the bag. Use fixed frame `odom` and observe the scan and robot motion.
 
-```bash
-source /opt/ros/humble/setup.bash
-source ~/vacum_ws/install/setup.bash
-ros2 service call /vacuum/clean/_action/cancel_goal action_msgs/srv/CancelGoal "{goal_info: {goal_id: {uuid: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, stamp: {sec: 0, nanosec: 0}}}"
-```
+## Captured results
 
-A zero UUID and timestamp request cancellation of all active goals for this action server. It is intended here only for a single test goal.
+[TF tree](hw2_evidence/V2/frames_2026-12-27_18.30.53.pdf) · [Pose 1](hw2_evidence/V2/pose_1.txt) · [Pose 2](hw2_evidence/V2/pose_2.txt)
 
-## Additional verification
+The saved poses show the laser at a constant height of 0.110 m as yaw changes from 0° to 52.850°. These earlier terminal captures show separate samples.
 
-```bash
-ros2 topic echo /vacuum/status
-ros2 topic hz /vacuum/status
-ros2 action list
-ros2 node list
-ros2 run rqt_graph rqt_graph
-ros2 run rqt_topic rqt_topic
-ros2 run rqt_plot rqt_plot
-```
+![Camera stream rate](hw2_evidence/assets/18-17-19.png)
 
-For `rqt_plot`, choose `/vacuum/status/battery_level`. For a negative service test:
+![Earlier transform sample](hw2_evidence/assets/18-19-24.png)
+![Later transform sample](hw2_evidence/assets/18-21-04.png)
 
-```bash
-ros2 service call /vacuum/set_floor_level smart_vacuum_interfaces/srv/SetFloorLevel "{floor_id: 'Floor_9'}"
-```
-
-Other action goal values: `MAP_ONLY`, `SLAM_AND_CLEAN` and power modes `ECO`, `STANDARD`, `TURBO`.
-
-## Report and screenshots
-
-The assignment requires a single PDF containing an architecture diagram, code explanation, V1-V4 screenshots and a GitHub repository link. See `REPORT_TEMPLATE.html` and save real screenshots in the `screenshots/` directory:
-
-- `screenshots/V1_graph.png` - rqt_graph
-- `screenshots/V2_topic.png` - rqt_topic or rqt_plot
-- `screenshots/V3_service.png` - successful CLI service call
-- `screenshots/V4_action.png` - action feedback and final status/cancel response, ideally showing both in one screenshot (or add more screenshots)
-
-Open the HTML in a browser, fill in your details/GitHub URL, and use Print > Save as PDF after inserting screenshots.
+**Screencast pending.** The required 1–3 minute recording should show launch, all six motions with Gazebo and RViz2 side by side, and dropped objects appearing in both sensor views.
